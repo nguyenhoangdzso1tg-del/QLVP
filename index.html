@@ -5,116 +5,56 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Hệ thống quản lý vi phạm</title>
 
-  <!-- Tailwind -->
-  <script src="https://cdn.tailwindcss.com"></script>
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
-  <script>
- function renderViolationTable() {
-   const table = document.getElementById("violationTable");
-   table.innerHTML = "";
-   violationList.forEach((v, index) => {
-     const tr = document.createElement("tr");
-     tr.className = "border-t";
-
- tr.innerHTML = `
-   <td class="p-2 font-medium">${v["Mã SV"]}</td>
-   <td class="p-2">${v["Họ tên"]}</td>
-   <td class="p-2">${v["Lớp"]}</td>
-   <td class="p-2">${v["Khóa"]}</td>
-   <td class="p-2">${v["Khoa"]}</td>
-   <td class="p-2">${v["Ngày"]}</td>
-   <td class="p-2">${v["Buổi"]}</td>
-   <td class="p-2">${v["Vi phạm"]}</td>
-   <td class="p-2 text-center">
-     <button
-       class="bg-red-500 text-white px-2 py-1 rounded"
-       onclick="deleteViolation(${index})">
-       X
-     </button>
-   </td>
- `;
-
-     table.appendChild(tr);
-   });
- }
- function deleteViolation(index) {
-   console.log("Xóa index:", index); // ⭐ test
-
-   if (!confirm("Bạn có chắc muốn xóa không?")) return;
-
-   violationList.splice(index, 1);
-
-   saveData();
-   renderViolationTable();
- }
- </script>
- <script></script>
- <script>function renderSinhVienList(list) {
-   const content = document.getElementById("content");
-
-   // Xóa danh sách cũ (chỉ giữ ô tìm kiếm)
-   content.querySelectorAll("button").forEach(b => b.remove());
-
-   list.forEach(sv => {
-     const btn = document.createElement("button");
-     btn.className = "bg-white p-4 rounded shadow hover:bg-blue-100";
-     btn.innerText = sv;
-     btn.onclick = () => {
-       history.push(() => showSinhVien(selected.khoa, selected.khoaHoc, selected.lop));
-       selected.sv = sv;
-       showViPham();
-     };
-     content.appendChild(btn);
-   });
- }
- function searchSinhVien(khoa, khoaHoc, lop) {
-   const keyword = document.getElementById("searchSV").value;
-
-   const list = data[khoa][khoaHoc][lop].filter(sv =>
-     matchesSearch(sv, keyword, { khoa, khoaHoc, lop })
-   );
-
-   renderSinhVienList(list);
- }
-
-  </script>
-  <script> function updateStatus() {
-   document.getElementById("status").innerText =
-     `Khoa: ${selected.khoa || "—"} | ` +
-     `Khóa: ${selected.khoaHoc || "—"} | ` +
-     `Lớp: ${selected.lop || "—"}`;
- }
- </script>
-  <!-- SheetJS -->
-  <script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
+  <!-- Tailwind (build tĩnh, chạy offline được) -->
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="tailwind.css">
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="index.css">
+  <script src="theme-init.js"></script>
+  <script src="icons.js"></script>
+  <script src="config.js"></script>
   <!-- PWA: cài app lên điện thoại -->
   <link rel="manifest" href="manifest.json">
-  <meta name="theme-color" content="#1e40af">
+  <meta name="theme-color" content="#2563eb">
+  <script src="ui.js"></script>
+  <script src="app-shell.js"></script>
 </head>
 
-<body class="bg-gray-100 min-h-screen">
+<body class="min-h-screen u-mobile-minimal-top">
 
 <div id="app" class="hidden flex flex-col md:flex-row min-h-screen">
 
 <!-- SIDEBAR -->
-<div id="sidebar" class="w-full md:w-64 text-white p-4 flex flex-col shrink-0"
-     style="background: linear-gradient(180deg, #312e81 0%, #1e1b4b 100%);">
+<div id="sidebar" class="w-full md:w-64 text-white p-4 flex flex-col shrink-0">
   <h1 class="title">QUẢN LÝ VI PHẠM</h1>
 
-  <button onclick="goBack()" class="btn-base btn-back">
-    <i class="fa-solid fa-arrow-left"></i> Quay lại
+  <button id="backBtn" class="btn-base btn-glass btn-back">
+    <svg class="icon icon-arrow-left" viewBox="0 0 448 512" aria-hidden="true" focusable="false"><path fill="currentColor" d="M9.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.2 288 416 288c17.7 0 32-14.3 32-32s-14.3-32-32-32l-306.7 0L214.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg> Quay lại
   </button>
 
-  <button onclick="exportExcel()" class="btn-base btn-send">
-    <i class="fa-solid fa-paper-plane"></i> Gửi
+  <button id="sendBtn" data-send-btn class="btn-base btn-glass btn-send">
+    <svg class="icon icon-paper-plane" viewBox="0 0 512 512" aria-hidden="true" focusable="false"><path fill="currentColor" d="M498.1 5.6c10.1 7 15.4 19.1 13.5 31.2l-64 416c-1.5 9.7-7.4 18.2-16 23s-18.9 5.4-28 1.6L284 427.7l-68.5 74.1c-8.9 9.7-22.9 12.9-35.2 8.1S160 493.2 160 480V396.4c0-4 1.5-7.8 4.2-10.7L331.8 202.8c5.8-6.3 5.6-16-.4-22s-15.7-6.4-22-.7L106 360.8 17.7 316.6C7.1 311.3 .3 300.7 0 288.9s5.9-22.8 16.1-28.7l448-256c10.7-6.1 23.9-5.5 34 1.4z"/></svg> <span id="sendLabel">Gửi</span>
   </button>
 
-  <a href="danhsach.html" class="btn-base btn-yellow">
-    <i class="fa-solid fa-list"></i> Danh sách vi phạm
+  
+
+  <a href="danhsach.html" class="btn-base btn-glass btn-yellow">
+    <svg class="icon icon-list" viewBox="0 0 512 512" aria-hidden="true" focusable="false"><path fill="currentColor" d="M40 48C26.7 48 16 58.7 16 72v48c0 13.3 10.7 24 24 24H88c13.3 0 24-10.7 24-24V72c0-13.3-10.7-24-24-24H40zM192 64c-17.7 0-32 14.3-32 32s14.3 32 32 32H480c17.7 0 32-14.3 32-32s-14.3-32-32-32H192zm0 160c-17.7 0-32 14.3-32 32s14.3 32 32 32H480c17.7 0 32-14.3 32-32s-14.3-32-32-32H192zm0 160c-17.7 0-32 14.3-32 32s14.3 32 32 32H480c17.7 0 32-14.3 32-32s-14.3-32-32-32H192zM16 232v48c0 13.3 10.7 24 24 24H88c13.3 0 24-10.7 24-24V232c0-13.3-10.7-24-24-24H40c-13.3 0-24 10.7-24 24zM40 368c-13.3 0-24 10.7-24 24v48c0 13.3 10.7 24 24 24H88c13.3 0 24-10.7 24-24V392c0-13.3-10.7-24-24-24H40z"/></svg> Danh sách vi phạm
   </a>
 
-  <a href="calendar.html" class="btn-base btn-calendar">
-    <i class="fa-solid fa-calendar-days"></i> Lịch vi phạm
+  <a href="calendar.html" class="btn-base btn-glass btn-calendar" data-manager-only>
+    <svg class="icon icon-calendar-days" viewBox="0 0 448 512" aria-hidden="true" focusable="false"><path fill="currentColor" d="M128 0c17.7 0 32 14.3 32 32V64H288V32c0-17.7 14.3-32 32-32s32 14.3 32 32V64h48c26.5 0 48 21.5 48 48v48H0V112C0 85.5 21.5 64 48 64H96V32c0-17.7 14.3-32 32-32zM0 192H448V464c0 26.5-21.5 48-48 48H48c-26.5 0-48-21.5-48-48V192zm64 80v32c0 8.8 7.2 16 16 16h32c8.8 0 16-7.2 16-16V272c0-8.8-7.2-16-16-16H80c-8.8 0-16 7.2-16 16zm128 0v32c0 8.8 7.2 16 16 16h32c8.8 0 16-7.2 16-16V272c0-8.8-7.2-16-16-16H208c-8.8 0-16 7.2-16 16zm144-16c-8.8 0-16 7.2-16 16v32c0 8.8 7.2 16 16 16h32c8.8 0 16-7.2 16-16V272c0-8.8-7.2-16-16-16H336zM64 400v32c0 8.8 7.2 16 16 16h32c8.8 0 16-7.2 16-16V400c0-8.8-7.2-16-16-16H80c-8.8 0-16 7.2-16 16zm144-16c-8.8 0-16 7.2-16 16v32c0 8.8 7.2 16 16 16h32c8.8 0 16-7.2 16-16V400c0-8.8-7.2-16-16-16H208zm112 16v32c0 8.8 7.2 16 16 16h32c8.8 0 16-7.2 16-16V400c0-8.8-7.2-16-16-16H336c-8.8 0-16 7.2-16 16z"/></svg> Lịch vi phạm
+  </a>
+
+  <!-- Thành tích: trên mobile chỉ Admin xếp chung hàng; user/quản lí dùng nút cúp trong menu ☰ -->
+  <button id="rankBtnSidebar" class="btn-base btn-glass btn-rank" data-admin-only>
+    <svg class="icon icon-trophy" viewBox="0 0 576 512" aria-hidden="true" focusable="false"><path fill="currentColor" d="M400 0H176c-26.5 0-48.1 21.8-47.1 48.2c.2 5.3 .4 10.6 .7 15.8H24C10.7 64 0 74.7 0 88c0 92.6 33.5 157 78.5 200.7c44.3 43.1 98.3 64.8 138.1 75.8c23.4 6.5 39.4 26 39.4 45.6c0 20.9-17 37.9-37.9 37.9H192c-17.7 0-32 14.3-32 32s14.3 32 32 32H384c17.7 0 32-14.3 32-32s-14.3-32-32-32H357.9C337 448 320 431 320 410.1c0-19.6 15.9-39.2 39.4-45.6c39.9-11 93.9-32.7 138.2-75.8C542.5 245 576 180.6 576 88c0-13.3-10.7-24-24-24H446.4c.3-5.2 .5-10.4 .7-15.8C448.1 21.8 426.5 0 400 0zM48.9 112h84.4c9.1 90.1 29.2 150.3 51.9 190.6c-24.9-11-50.8-26.5-73.2-48.3c-32-31.1-58-76-63-142.3zM464.1 254.3c-22.4 21.8-48.3 37.3-73.2 48.3c22.7-40.3 42.8-100.5 51.9-190.6h84.4c-5.1 66.3-31.1 111.2-63 142.3z"/></svg> Thành tích
+  </button>
+
+  <a href="admin.html" class="btn-base btn-glass btn-admin" data-admin-only
+     style="display:none;">
+    <svg class="icon icon-users-gear" viewBox="0 0 640 512" aria-hidden="true" focusable="false"><path fill="currentColor" d="M144 160A80 80 0 1 0 144 0a80 80 0 1 0 0 160zm368 0A80 80 0 1 0 512 0a80 80 0 1 0 0 160zM0 298.7C0 310.4 9.6 320 21.3 320H234.7c.2 0 .4 0 .7 0c-26.6-23.5-43.3-57.8-43.3-96c0-7.6 .7-15 1.9-22.3c-13.6-6.3-28.7-9.7-44.6-9.7H106.7C47.8 192 0 239.8 0 298.7zM320 320c24 0 45.9-8.8 62.7-23.3c2.5-3.7 5.2-7.3 8-10.7c2.7-3.3 5.7-6.1 9-8.3C410 262.3 416 243.9 416 224c0-53-43-96-96-96s-96 43-96 96s43 96 96 96zm65.4 60.2c-10.3-5.9-18.1-16.2-20.8-28.2H261.3C187.7 352 128 411.7 128 485.3c0 14.7 11.9 26.7 26.7 26.7H455.2c-2.1-5.2-3.2-10.9-3.2-16.4v-3c-1.3-.7-2.7-1.5-4-2.3l-2.6 1.5c-16.8 9.7-40.5 8-54.7-9.7c-4.5-5.6-8.6-11.5-12.4-17.6l-.1-.2-.1-.2-2.4-4.1-.1-.2-.1-.2c-3.4-6.2-6.4-12.6-9-19.3c-8.2-21.2 2.2-42.6 19-52.3l2.7-1.5c0-.8 0-1.5 0-2.3s0-1.5 0-2.3l-2.7-1.5zM533.3 192H490.7c-15.9 0-31 3.5-44.6 9.7c1.3 7.2 1.9 14.7 1.9 22.3c0 17.4-3.5 33.9-9.7 49c2.5 .9 4.9 2 7.1 3.3l2.6 1.5c1.3-.8 2.6-1.6 4-2.3v-3c0-19.4 13.3-39.1 35.8-42.6c7.9-1.2 16-1.9 24.2-1.9s16.3 .6 24.2 1.9c22.5 3.5 35.8 23.2 35.8 42.6v3c1.3 .7 2.7 1.5 4 2.3l2.6-1.5c16.8-9.7 40.5-8 54.7 9.7c2.3 2.8 4.5 5.8 6.6 8.7c-2.1-57.1-49-102.7-106.6-102.7zm91.3 163.9c6.3-3.6 9.5-11.1 6.8-18c-2.1-5.5-4.6-10.8-7.4-15.9l-2.3-4c-3.1-5.1-6.5-9.9-10.2-14.5c-4.6-5.7-12.7-6.7-19-3l-2.9 1.7c-9.2 5.3-20.4 4-29.6-1.3s-16.1-14.5-16.1-25.1v-3.4c0-7.3-4.9-13.8-12.1-14.9c-6.5-1-13.1-1.5-19.9-1.5s-13.4 .5-19.9 1.5c-7.2 1.1-12.1 7.6-12.1 14.9v3.4c0 10.6-6.9 19.8-16.1 25.1s-20.4 6.6-29.6 1.3l-2.9-1.7c-6.3-3.6-14.4-2.6-19 3c-3.7 4.6-7.1 9.5-10.2 14.6l-2.3 3.9c-2.8 5.1-5.3 10.4-7.4 15.9c-2.6 6.8 .5 14.3 6.8 17.9l2.9 1.7c9.2 5.3 13.7 15.8 13.7 26.4s-4.5 21.1-13.7 26.4l-3 1.7c-6.3 3.6-9.5 11.1-6.8 17.9c2.1 5.5 4.6 10.7 7.4 15.8l2.4 4.1c3 5.1 6.4 9.9 10.1 14.5c4.6 5.7 12.7 6.7 19 3l2.9-1.7c9.2-5.3 20.4-4 29.6 1.3s16.1 14.5 16.1 25.1v3.4c0 7.3 4.9 13.8 12.1 14.9c6.5 1 13.1 1.5 19.9 1.5s13.4-.5 19.9-1.5c7.2-1.1 12.1-7.6 12.1-14.9v-3.4c0-10.6 6.9-19.8 16.1-25.1s20.4-6.6 29.6-1.3l2.9 1.7c6.3 3.6 14.4 2.6 19-3c3.7-4.6 7.1-9.4 10.1-14.5l2.4-4.2c2.8-5.1 5.3-10.3 7.4-15.8c2.6-6.8-.5-14.3-6.8-17.9l-3-1.7c-9.2-5.3-13.7-15.8-13.7-26.4s4.5-21.1 13.7-26.4l3-1.7zM472 384a40 40 0 1 1 80 0 40 40 0 1 1 -80 0z"/></svg> Quản trị người dùng
   </a>
 </div>
  
@@ -127,7 +67,6 @@
     id="globalSearch"
     placeholder="🔍 Tìm sinh viên (tên hoặc mã SV)..."
     class="w-full p-2 border rounded"
-    oninput="globalSearchSV()"
   >
 
   <div
@@ -147,10 +86,11 @@
   </div>
 
   <h1 class="text-2xl font-bold mb-4" id="title">Chọn khoa</h1>
-  <div id="content" class="grid grid-cols-3 gap-4"></div>
+  <div id="content" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
 
   <h2 class="text-xl font-bold mt-8 mb-2">Danh sách vi phạm</h2>
-  <div class="table-scroll">
+  <p class="table-swipe-hint">Vuốt ngang bảng để xem đầy đủ các cột</p>
+  <div class="table-scroll index-violation-scroll">
     <table class="w-full bg-white rounded shadow text-sm">
       <thead class="bg-gray-200">
         <tr>
@@ -170,758 +110,34 @@
   </div>
 </div>
 </div>
-<style>
-.btn-custom{background:#16a34a!important}
-</style>
-<script type="module">
-const app = document.getElementById("app");
 
-const name = localStorage.getItem("nguoiNhap");
-const coso = localStorage.getItem("coso");
 
-if(!name || !coso){
-  window.location.href = "login.html";
-}else{
-  app.classList.remove("hidden");
-}
-</script>
 
 
-<script>
-let data = {};
 
-// ================= CƠ SỞ =================
-// Chu Văn An: 2 khoa — Kinh Tế - Nông Nghiệp + Công Nghệ Thông Tin
-// Mạc Cửu: 3 khoa còn lại
-const COSO_CVA = "Chu Văn An";
-const COSO_MC = "Mạc Cửu";
-function favKhoa(coso) {
-  return coso === COSO_MC
-    ? ["CƠ KHÍ - XÂY DỰNG", "ĐIỆN - ĐIỆN TỬ", "DU LỊCH - NGOẠI NGỮ"]
-    : ["KINH TẾ - NÔNG NGHIỆP", "CÔNG NGHỆ THÔNG TIN"];
-}
-function getCoso() {
-  return localStorage.getItem("coso") || COSO_CVA;
-}
-
-// ================= STATE =================
-let currentLevel = "khoa";
-let history = [];
-let selected = {};
-let violationList = [];
-let isSending = false; 
- // ⭐ DANH SÁCH VI PHẠM
-// ================= FUNCTIONS =================
-
-function renderButtons(list, callback) {
-  const content = document.getElementById("content");
-  content.innerHTML = "";
-  list.forEach(item => {
-    const btn = document.createElement("button");
-    btn.className = "bg-white p-4 rounded shadow hover:bg-blue-100";
-    btn.innerText = item;
-    btn.onclick = () => callback(item);
-    content.appendChild(btn);
-  });
-}
-
-function showKhoa() {
-  selected.khoa = null;
-  selected.khoaHoc = null;
-  selected.lop = null;
-  selected.sv = null;
-  updateStatus();
-
-  document.getElementById("title").innerText = "Chọn khoa";
-  renderButtons(Object.keys(data), khoa => {
-    history.push(showKhoa);
-    selected.khoa = khoa;
-    updateStatus();
-    showKhoaHoc(khoa);
-  });
-}
-
-function sortKhoaHocKeys(keys) {
-  function rank(name) {
-    const s = String(name)
-      .toUpperCase()
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "") // bỏ dấu để bắt "CĐ" / "CD"
-      .replace(/\s+/g, "");
-
-    // CĐ9+K5 / CD9+K5 / CĐ9K5
-    let m = s.match(/CD9\+?K(\d+)/) || s.match(/CĐ9\+?K(\d+)/);
-    if (m) return 100 + Number(m[1]); // 105, 106, 107...
-
-    // CĐ K18 / CDK18 / K18
-    m = s.match(/CDK(\d+)/) || s.match(/[^A-Z]K(\d+)$/) || s.match(/^K(\d+)/);
-    if (m) return 200 + Number(m[1]); // 218, 219, 220...
-
-    // còn lại
-    m = s.match(/K(\d+)/);
-    if (m) return 300 + Number(m[1]);
-    return 900;
-  }
-
-  return [...keys].sort((a, b) => {
-    const d = rank(a) - rank(b);
-    if (d !== 0) return d;
-    return String(a).localeCompare(String(b), "vi");
-  });
-}
-
-function showKhoaHoc(khoa) {
-  selected.khoa = khoa;
-  selected.khoaHoc = null;
-  selected.lop = null;
-  selected.sv = null;
-  updateStatus();
-
-  document.getElementById("title").innerText = "Chọn khóa";
-
-  const raw = Object.keys(data[khoa] || {});
-  const keys = sortKhoaHocKeys(raw);
-
-  // Gỡ comment dòng dưới nếu muốn xem trên Console (F12) tên khóa thực tế
-  // console.log("Khóa raw:", raw, "→ sorted:", keys);
-
-  renderButtons(keys, khoaHoc => {
-    history.push(() => showKhoaHoc(khoa));
-    selected.khoaHoc = khoaHoc;
-    updateStatus();
-    showLop(khoa, khoaHoc);
-  });
-}
-
-function showLop(khoa, khoaHoc) {
-  selected.khoa = khoa;
-  selected.khoaHoc = khoaHoc;
-  selected.lop = null;
-  selected.sv = null;
-  updateStatus();
-
-  document.getElementById("title").innerText = "Chọn lớp";
-  renderButtons(Object.keys(data[khoa][khoaHoc]), lop => {
-    history.push(() => showLop(khoa, khoaHoc));
-    selected.lop = lop;
-    updateStatus();
-    showSinhVien(khoa, khoaHoc, lop);
-  });
-}
-
-function showSinhVien(khoa, khoaHoc, lop) {
-    selected.khoa = khoa;
-  selected.khoaHoc = khoaHoc;
-  selected.lop = lop;
-  selected.sv = null;
-  updateStatus();
-  document.getElementById("title").innerText = "Danh sách sinh viên";
-
-  const content = document.getElementById("content");
-  content.innerHTML = `
-    <div class="col-span-3 mb-4 relative">
-  <input 
-    type="text"
-    id="searchSV"
-    placeholder="🔍  Tìm sinh viên..."
-    class="w-full p-2 border rounded"
-    oninput="autoCompleteSV('${khoa}', '${khoaHoc}', '${lop}')"
-  >
-
-  <div id="suggestBox"
-    class="absolute bg-white border w-full rounded shadow z-10 hidden">
-  </div>
-</div>
-  `;
-
-  renderSinhVienList(data[khoa][khoaHoc][lop]);
-}
-function renderSinhVienList(list) {
-  const content = document.getElementById("content");
-  content.querySelectorAll("button").forEach(b => b.remove());
-
-  list.forEach(sv => {
-    const btn = document.createElement("button");
-    btn.className = "bg-white p-4 rounded shadow hover:bg-blue-100 text-left";
-
-    btn.innerHTML = `
-      <div class="font-semibold">${sv.tenSV}</div>
-      <div class="text-xs text-gray-500">${sv.maSV}</div>
-    `;
-
-    btn.onclick = () => {
-      history.push(() => showSinhVien(selected.khoa, selected.khoaHoc, selected.lop));
-      selected.sv = sv;
-      showViPham();
-    };
-
-    content.appendChild(btn);
-  });
-}
-
-function showViPham() {
-  const content = document.getElementById("content");
-  document.getElementById("title").innerText = "Ghi nhận vi phạm";
-
-  content.innerHTML = `
-    <div class="bg-white p-6 rounded shadow col-span-3">
-      <p><b>Sinh viên:</b> ${selected.sv.tenSV} (${selected.sv.maSV})</p>
-
-      <div class="mt-4">
-        <label>
-          <input type="checkbox" class="vipham" value="Đi trễ"> Đi trễ
-        </label><br>
-
-        <label>
-          <input type="checkbox" class="vipham" value="Hút thuốc"> Hút thuốc
-        </label><br>
-
-        <label>
-          <input type="checkbox" class="vipham" value="Mang dép"> Mang dép
-        </label><br>
-
-         <label>
-          <input type="checkbox" class="vipham" value="Sai đồng phục"> Sai đồng phục
-        </label><br>
-
-            <label>
-          <input type="checkbox" class="vipham" value="Không thẻ sinh viên"> Không thẻ sinh viên
-        </label><br>
-          <label>
-            <input type="checkbox" class="vipham" value="Vắng có phép"> Vắng có phép
-          </label><br>
-
-          <label>
-            <input type="checkbox" class="vipham" value="Vắng không phép"> Vắng không phép
-          </label><br>
-
-          <label>
-            <input type="checkbox" class="vipham" value="Vắng chào cờ"> Vắng chào cờ
-          </label><br>
-        <label>
-          <input type="checkbox" id="viphamKhac" onchange="toggleOtherViolation()"> Khác
-        </label>
-
-        <input
-          type="text"
-          id="otherViolation"
-          placeholder="Nhập lỗi vi phạm khác..."
-          class="border p-2 mt-2 w-full"
-          style="display:none;"
-        >
-      </div>
-
-      <div class="mt-4">
-        <input type="date" id="date" class="border p-2">
-        <select id="buoi" class="border p-2">
-          <option>Sáng</option>
-          <option>Chiều</option>
-        </select>
-      </div>
-
-      <button onclick="addViolation()" class="mt-4 bg-blue-600 text-white px-4 py-2 rounded">
-        Thêm vào danh sách vi phạm
-      </button>
-    </div>
-  `;
-}
-
-function toggleOtherViolation() {
-  const checkbox = document.getElementById("viphamKhac");
-  const input = document.getElementById("otherViolation");
-
-  if (checkbox.checked) {
-    input.style.display = "block";
-    input.focus();
-  } else {
-    input.style.display = "none";
-    input.value = "";
-  }
-}
-
-// ================= ADD VIOLATION =================
-function addViolation() {
-  const date = document.getElementById("date").value;
-  const buoi = document.getElementById("buoi").value;
-
-  if (!date) {
-    alert("Vui lòng chọn ngày!");
-    return;
-  }
-
-  let violations = [];
-
-
-  // 1. Lỗi có sẵn
-  document.querySelectorAll(".vipham:checked").forEach(cb => {
-    violations.push(cb.value);
-  });
-
-  // 2. Lỗi khác
-  const otherCheckbox = document.getElementById("viphamKhac");
-  const otherInput = document.getElementById("otherViolation");
-
-  if (otherCheckbox.checked) {
-    if (otherInput.value.trim() === "") {
-      alert("Vui lòng nhập lỗi vi phạm khác!");
-      return;
-    }
-    violations.push(otherInput.value.trim());
-  }
-
-  if (violations.length === 0) {
-    alert("Chưa chọn lỗi vi phạm!");
-    return;
-  }
-  // 3. Thêm vào danh sách
-  violationList.push({
-    "Mã SV": selected.sv.maSV,
-    "Họ tên": selected.sv.tenSV,
-    "Lớp": selected.lop,
-    "Khóa": selected.khoaHoc,
-    "Khoa": selected.khoa,
-    "Ngày": date,
-    "Buổi": buoi.toUpperCase().replace("Á", "A").replace("Ề", "E"), // SANG / CHIEU
-    "Vi phạm": violations.join(", "),
-    "Người nhập": localStorage.getItem("nguoiNhap")
-  });
-
-  saveData();
-  renderViolationTable();
-
-  alert("Đã thêm vào danh sách vi phạm");
-}
-
-
-// ================= EXPORT =================
-async function exportExcel() {
-  if (violationList.length === 0) {
-    alert("Chưa có dữ liệu!");
-    return;
-  }
-
-  if (isSending) return;
-
-  if (!confirm("Gửi dữ liệu lên hệ thống chung?")) return;
-
-  isSending = true;
-
-  try {
-    await window.sendViolations(violationList);
-    alert("Đã gửi thành công!");
-    violationList = [];
-    saveData();
-    renderViolationTable();
-  } catch (e) {
-    console.error(e);
-    // sendViolations đã gỡ khỏi violationList những bản gửi THÀNH CÔNG,
-    // nên giờ đây chỉ còn phần CHƯA gửi → lưu lại phần đó
-    saveData();
-    renderViolationTable();
-    alert("Gửi thất bại. Kiểm tra mạng rồi thử lại.\nPhần chưa gửi vẫn còn trên máy, không bị mất.");
-  }
-
-  isSending = false;
-}
-
-
-function goToDanhSach() {
-  window.location.href = "danhsach.html";
-}
-
-function goBack() {
-  if (history.length > 0) {
-    history.pop()();
-  }
-}
-// KHI OUT RA VẪN CÒN DỮ LIỆU
-function saveData() {
-  localStorage.setItem("violationList", JSON.stringify(violationList));
-}
-
-function loadData() {
-  const dataSaved = localStorage.getItem("violationList");
-  if (dataSaved) {
-    violationList = JSON.parse(dataSaved);
-    renderViolationTable();
-  }
-}
-//AUTOCOMPLETE
-function autoCompleteSV(khoa, khoaHoc, lop) {
-  const keyword = document.getElementById("searchSV").value;
-  const box = document.getElementById("suggestBox");
-
-  if (!keyword.trim()) {
-    box.classList.add("hidden");
-    return;
-  }
-
-  const list = data[khoa][khoaHoc][lop].filter(sv =>
-    matchesSearch(sv, keyword, { khoa, khoaHoc, lop })
-  );
-
-  box.innerHTML = "";
-  box.classList.remove("hidden");
-
-  list.forEach(sv => {
-    const div = document.createElement("div");
-    div.className = "p-2 hover:bg-blue-100 cursor-pointer";
-
-    div.innerHTML = `
-      <div class="font-medium">${sv.tenSV}</div>
-      <div class="text-xs text-gray-500">${sv.maSV}</div>
-    `;
-
-    div.onclick = () => {
-      document.getElementById("searchSV").value = `${sv.tenSV} (${sv.maSV})`;
-      box.classList.add("hidden");
-
-      history.push(() => showSinhVien(khoa, khoaHoc, lop));
-      selected.sv = sv;
-      showViPham();
-    };
-
-    box.appendChild(div);
-  });
-}
-function doiNguoiNhap(){
-    if(confirm("Bạn có chắc muốn đổi người nhập không?")){
-        localStorage.removeItem("nguoiNhap");
-        window.location.href = "login.html";
-    }
-}
-
-// ===== QUẢN LÍ SINH VIÊN — phải nhập mật khẩu admin mới vào được =====
-const ADMIN_PASSWORD = "kgc2026"; // giống mật khẩu admin ở danhsach
-function openQuanlySV(){
-    const pass = prompt("Nhập mật khẩu admin để vào Quản lí sinh viên:");
-    if (pass === ADMIN_PASSWORD) {
-        window.location.href = "quanly-sv.html";
-    } else {
-        alert("Sai mật khẩu! Không thể vào Quản lí sinh viên.");
-    }
-}
-
-// ===== MENU 3 GẠCH ☰ (điện thoại): mở/đóng 3 icon tròn =====
-function toggleMobileNav(){
-    const open = document.body.classList.toggle("mobile-nav-open");
-    const icon = document.getElementById("menuIcon");
-    if(icon) icon.className = open ? "fa-solid fa-xmark" : "fa-solid fa-bars";
-}
-function mobileNavOff(){
-    document.body.classList.remove("mobile-nav-open");
-    const icon = document.getElementById("menuIcon");
-    if(icon) icon.className = "fa-solid fa-bars";
-}
-//==================================TÌM KIẾM==============================================
-function getAllSinhVien() {
-  const result = [];
-
-  for (const khoa in data) {
-    for (const khoaHoc in data[khoa]) {
-      for (const lop in data[khoa][khoaHoc]) {
-        data[khoa][khoaHoc][lop].forEach(sv => {
-          result.push({
-            ...sv,
-            khoa,
-            khoaHoc,
-            lop
-          });
-        });
-      }
-    }
-  }
-
-  return result;
-}
-function normText(s) {
-  return String(s || "")
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-// Khớp khi MỌI từ khóa đều có trong: tên / mã SV / lớp / khóa / khoa.
-// Gõ "nguyễn hoàng k5", "Nguyễn Hoàng K5" hay "nguyen hoang k5" đều được.
-function matchesSearch(sv, keyword, extra) {
-  const tokens = normText(keyword).split(" ").filter(Boolean);
-  if (tokens.length === 0) return false;
-  const hay = normText(
-    [sv.tenSV, sv.maSV, extra.lop, extra.khoaHoc, extra.khoa].join(" ")
-  );
-  return tokens.every(t => hay.includes(t));
-}
-
-function globalSearchSV() {
-  const keyword = document
-    .getElementById("globalSearch")
-    .value;
-
-  const box = document.getElementById("globalResult");
-
-  if (!keyword.trim()) {
-    box.classList.add("hidden");
-    return;
-  }
-
-  const allSV = getAllSinhVien();
-
-  const matched = allSV.filter(sv =>
-    matchesSearch(sv, keyword, {
-      khoa: sv.khoa,
-      khoaHoc: sv.khoaHoc,
-      lop: sv.lop
-    })
-  );
-
-  box.innerHTML = "";
-
-  if (matched.length === 0) {
-    box.innerHTML = `<div class="p-2 text-gray-500">Không tìm thấy</div>`;
-    box.classList.remove("hidden");
-    return;
-  }
-
-  matched.forEach(sv => {
-    const div = document.createElement("div");
-    div.className = "p-2 hover:bg-blue-100 cursor-pointer";
-
-    div.innerHTML = `
-      <div class="font-medium">${sv.tenSV}</div>
-      <div class="text-xs text-gray-500">
-        ${sv.maSV} — ${sv.lop} — ${sv.khoaHoc}
-      </div>
-    `;
-
-    div.onclick = () => {
-  box.classList.add("hidden");
-  document.getElementById("globalSearch").value = "";
-
-  // RESET HISTORY (rất quan trọng)
-  history = [];
-
-  // PUSH LẠI ĐẦY ĐỦ LUỒNG
-  history.push(showKhoa);
-  history.push(() => showKhoaHoc(sv.khoa));
-  history.push(() => showLop(sv.khoa, sv.khoaHoc));
-  history.push(() => showSinhVien(sv.khoa, sv.khoaHoc, sv.lop));
-
-  // SET STATE
-  selected.khoa = sv.khoa;
-  selected.khoaHoc = sv.khoaHoc;
-  selected.lop = sv.lop;
-  selected.sv = { tenSV: sv.tenSV, maSV: sv.maSV };
-
-  updateStatus();
-  showViPham();
-};
-
-    box.appendChild(div);
-  });
-
-  box.classList.remove("hidden");
-}
-
-// START
-async function loadStudents() {
-  try {
-    const { db } = await import("./firebase.js");
-    const { collection, getDocs } = await import(
-      "https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore.js"
-    );
-
-    const snap = await getDocs(collection(db, "students"));
-    const tree = {};
-
-    // Chỉ giữ các khoa thuộc cơ sở đã chọn
-    const allow = new Set(favKhoa(getCoso()));
-
-    snap.forEach(d => {
-      const s = d.data();
-      const khoa = s.khoa || "";
-      const khoaHoc = s.khoaHoc || "";
-      const lop = s.lop || "";
-      if (!khoa || !khoaHoc || !lop) return;
-      if (!allow.has(khoa)) return; // bỏ khoa của cơ sở khác
-
-      if (!tree[khoa]) tree[khoa] = {};
-      if (!tree[khoa][khoaHoc]) tree[khoa][khoaHoc] = {};
-      if (!tree[khoa][khoaHoc][lop]) tree[khoa][khoaHoc][lop] = [];
-
-      tree[khoa][khoaHoc][lop].push({
-        maSV: s.maSV || d.id,
-        tenSV: s.tenSV || ""
-      });
-    });
-
-    data = tree;
-
-    // Dòng thông báo cơ sở đang dùng — chỉ ghi ngắn gọn
-    const cosoLine = document.getElementById("cosoline");
-    if (cosoLine) {
-      cosoLine.innerText = "Cơ sở: " + getCoso();
-    }
-
-    showKhoa();
-    loadData();
-  } catch (e) {
-    console.error(e);
-    alert("Lỗi tải danh sách SV từ Firebase.\n" + (e.message || e));
-  }
-}
-
-loadStudents();
-</script>
-<script type="module">
-  import { sendViolations } from "./sendfirebase.js";
-  window.sendViolations = sendViolations;
-</script>
-<link rel="stylesheet" href="style.css">
 <div class="credit">
-  Nguyen Hoang THUD3 9+K5
+  Nguyễn Hoàng THUD3 9+K5
 </div>
 
-<style>
-/* ===== NÚT CÚP XẾP HẠNG ===== */
-.cup-btn {
-  position: fixed;
-  z-index: 60;
-  width: 36px;
-  height: 36px;
-  border-radius: 9999px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  border: none;
-  cursor: pointer;
-  background: linear-gradient(135deg, #fbbf24 0%, #f59e0b 50%, #d97706 100%);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
-  transition: transform 0.15s ease;
-}
-.cup-btn:hover { transform: scale(1.08); }
-.cup-btn:active { transform: scale(0.94); }
-.cup-icon {
-  width: 18px;
-  height: 18px;
-  display: block;
-}
-/* ===== NÚT TRÒN: ĐỔI NGƯỜI NHẬP + QUẢN LÍ SV (giống cúp xếp hạng) ===== */
-.icon-btn {
-  position: fixed;
-  z-index: 60;
-  width: 36px;
-  height: 36px;
-  border-radius: 9999px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  border: none;
-  cursor: pointer;
-  color: #fff;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
-  transition: transform 0.15s ease;
-  font-size: 15px;
-}
-/* Đổi người nhập — icon cửa đăng xuất */
-#doorBtn {
-  background: linear-gradient(135deg, #f87171 0%, #dc2626 60%, #b91c1c 100%);
-}
-/* Quản lí sinh viên — màu tím, cần mật khẩu admin */
-#svBtn {
-  background: linear-gradient(135deg, #a78bfa 0%, #8b5cf6 60%, #6d28d9 100%);
-}
 
-/* ===== ĐIỆN THOẠI: nút 3 gạch ☰ góc phải, bấm mới hiện 3 icon ===== */
-@media (max-width: 767.98px) {
-  /* che 3 icon, chỉ hiện khi mở menu */
-  #doorBtn, #svBtn, #cupBtn {
-    display: none;
-    top: 50px;
-    right: 10px;
-  }
-  /* nút 3 gạch (chỉ điện thoại) */
-  #menuBtn {
-    display: flex;
-    position: fixed;
-    top: 6px;
-    right: 10px;
-    z-index: 70;
-    width: 36px;
-    height: 36px;
-    border-radius: 9999px;
-    align-items: center;
-    justify-content: center;
-    padding: 0;
-    border: none;
-    cursor: pointer;
-    color: #fff;
-    background: linear-gradient(135deg, #9ca3af 0%, #6b7280 60%, #4b5563 100%);
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
-    font-size: 14px;
-  }
-  /* mở menu: 3 icon xếp dọc dưới nút ☰ (Đổi người nhập | Quản lí SV | Thành tích) */
-  body.mobile-nav-open #doorBtn { display: flex; }
-  body.mobile-nav-open #svBtn   { display: flex; top: 94px; }
-  body.mobile-nav-open #cupBtn  { display: flex; top: 138px; }
-}
-/* Máy tính: 3 nút tròn dưới cùng sidebar (Cửa | Quản lí SV | Cúp) */
-@media (min-width: 768px) {
-  #menuBtn { display: none; }
-  .cup-btn {
-    top: auto;
-    right: auto;
-    left: 128px;
-    bottom: 14px;
-    transform: translateX(-50%);
-  }
-  .cup-btn:hover { transform: translateX(-50%) scale(1.08); }
-  .cup-btn:active { transform: translateX(-50%) scale(0.94); }
-  #doorBtn, #svBtn {
-    top: auto;
-    right: auto;
-    bottom: 14px;
-    transform: translateX(-50%);
-  }
-  #doorBtn { left: 44px; }  /* ngoài cùng bên trái */
-  #svBtn   { left: 86px; }  /* bên trái nút cúp */
-  #doorBtn:hover, #svBtn:hover { transform: translateX(-50%) scale(1.08); }
-  #doorBtn:active, #svBtn:active { transform: translateX(-50%) scale(0.94); }
-}
-.rank-tab {
-  flex: 1;
-  padding: 6px 0;
-  border-radius: 8px;
-  font-size: 14px;
-  font-weight: 600;
-  border: 1px solid #cbd5e1;
-  color: #475569;
-  background: #fff;
-  cursor: pointer;
-}
-.rank-tab.active { background: #312e81; border-color: #312e81; color: #fff; }
-</style>
 
 <!-- NÚT MENU 3 GẠCH ☰ (chỉ điện thoại) -->
-<button id="menuBtn" onclick="toggleMobileNav()" title="Menu">
-  <i id="menuIcon" class="fa-solid fa-bars"></i>
+<button id="menuBtn" class="btn-glass" aria-label="Mở menu" aria-expanded="false" aria-controls="doorBtn svBtn cupBtn" title="Menu">
+  <svg id="menuIcon" class="icon icon-bars" viewBox="0 0 448 512" aria-hidden="true" focusable="false"><path fill="currentColor" d="M0 96C0 78.3 14.3 64 32 64H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32C14.3 128 0 113.7 0 96zM0 256c0-17.7 14.3-32 32-32H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32c-17.7 0-32-14.3-32-32zM448 416c0 17.7-14.3 32-32 32H32c-17.7 0-32-14.3-32-32s14.3-32 32-32H416c17.7 0 32 14.3 32 32z"/></svg>
 </button>
 
-<!-- NÚT TRÒN ĐỔI NGƯỜI NHẬP (cửa đăng xuất) -->
-<button id="doorBtn" class="icon-btn" onclick="mobileNavOff(); doiNguoiNhap()" title="Đổi người nhập">
-  <i class="fa-solid fa-right-from-bracket"></i>
+<!-- NÚT TRÒN HỒ SƠ CÁ NHÂN (avatar) -->
+<button id="doorBtn" class="icon-btn btn-glass" aria-label="Hồ sơ cá nhân" title="Hồ sơ cá nhân">
+  <img id="doorAvatar" alt="Hồ sơ" style="width:100%;height:100%;border-radius:9999px;object-fit:cover;">
 </button>
 
-<!-- NÚT TRÒN QUẢN LÍ SINH VIÊN (cần mật khẩu admin) -->
-<button id="svBtn" class="icon-btn" onclick="mobileNavOff(); openQuanlySV()" title="Quản lí sinh viên">
-  <i class="fa-solid fa-user-graduate"></i>
+<!-- NÚT TRÒN QUẢN LÍ SINH VIÊN (chỉ admin/quản lí) -->
+<button id="svBtn" class="icon-btn btn-glass" data-manager-only aria-label="Quản lí sinh viên" title="Quản lí sinh viên">
+  <svg class="icon icon-user-graduate" viewBox="0 0 448 512" aria-hidden="true" focusable="false"><path fill="currentColor" d="M219.3 .5c3.1-.6 6.3-.6 9.4 0l200 40C439.9 42.7 448 52.6 448 64s-8.1 21.3-19.3 23.5L352 102.9V160c0 70.7-57.3 128-128 128s-128-57.3-128-128V102.9L48 93.3v65.1l15.7 78.4c.9 4.7-.3 9.6-3.3 13.3s-7.6 5.9-12.4 5.9H16c-4.8 0-9.3-2.1-12.4-5.9s-4.3-8.6-3.3-13.3L16 158.4V86.6C6.5 83.3 0 74.3 0 64C0 52.6 8.1 42.7 19.3 40.5l200-40zM111.9 327.7c10.5-3.4 21.8 .4 29.4 8.5l71 75.5c6.3 6.7 17 6.7 23.3 0l71-75.5c7.6-8.1 18.9-11.9 29.4-8.5C401 348.6 448 409.4 448 481.3c0 17-13.8 30.7-30.7 30.7H30.7C13.8 512 0 498.2 0 481.3c0-71.9 47-132.7 111.9-153.6z"/></svg>
 </button>
 
 <!-- NÚT CÚP: xếp hạng người nhập (điện thoại: trong menu ☰ / máy tính: dưới sidebar) -->
-<button id="cupBtn" class="cup-btn" onclick="mobileNavOff(); openRanking()" title="Xếp hạng người nhập">
+<button id="cupBtn" class="cup-btn btn-glass" aria-label="Xếp hạng người nhập" title="Xếp hạng người nhập">
   <svg class="cup-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
     <path d="M6.4 5.2C4.4 6 3.6 7.7 4.1 9.3c.4 1.4 2 2 3.4 1.5" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/>
     <path d="M17.6 5.2c2 .8 2.8 2.5 2.3 4.1-.4 1.4-2 2-3.4 1.5" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/>
@@ -932,191 +148,30 @@ loadStudents();
 </button>
 
 <!-- MODAL XẾP HẠNG NGƯỜI NHẬP -->
-<div id="rankingModal" class="hidden fixed inset-0 z-[70] flex items-center justify-center p-4">
-  <div class="absolute inset-0 bg-black/60" onclick="closeRanking()"></div>
+<div id="rankingModal" role="dialog" aria-modal="true" aria-labelledby="rankingTitle"
+     class="hidden fixed inset-0 z-[70] flex items-center justify-center p-4">
+  <div id="rankOverlay" class="absolute inset-0 bg-black/60" aria-hidden="true"></div>
   <div class="relative bg-white rounded-2xl shadow-2xl w-full max-w-md max-h-[85vh] flex flex-col">
     <div class="p-4 border-b flex items-center justify-between shrink-0">
-      <h3 class="text-lg font-bold text-gray-800">
-        <i class="fa-solid fa-trophy text-amber-500 mr-1"></i> Xếp hạng người nhập
+      <h3 id="rankingTitle" class="text-lg font-bold text-gray-800">
+        <svg class="icon text-amber-500 mr-1 icon-trophy" viewBox="0 0 576 512" aria-hidden="true" focusable="false"><path fill="currentColor" d="M400 0H176c-26.5 0-48.1 21.8-47.1 48.2c.2 5.3 .4 10.6 .7 15.8H24C10.7 64 0 74.7 0 88c0 92.6 33.5 157 78.5 200.7c44.3 43.1 98.3 64.8 138.1 75.8c23.4 6.5 39.4 26 39.4 45.6c0 20.9-17 37.9-37.9 37.9H192c-17.7 0-32 14.3-32 32s14.3 32 32 32H384c17.7 0 32-14.3 32-32s-14.3-32-32-32H357.9C337 448 320 431 320 410.1c0-19.6 15.9-39.2 39.4-45.6c39.9-11 93.9-32.7 138.2-75.8C542.5 245 576 180.6 576 88c0-13.3-10.7-24-24-24H446.4c.3-5.2 .5-10.4 .7-15.8C448.1 21.8 426.5 0 400 0zM48.9 112h84.4c9.1 90.1 29.2 150.3 51.9 190.6c-24.9-11-50.8-26.5-73.2-48.3c-32-31.1-58-76-63-142.3zM464.1 254.3c-22.4 21.8-48.3 37.3-73.2 48.3c22.7-40.3 42.8-100.5 51.9-190.6h84.4c-5.1 66.3-31.1 111.2-63 142.3z"/></svg> Xếp hạng người nhập
       </h3>
-      <button onclick="closeRanking()" class="text-gray-400 hover:text-gray-600 text-xl leading-none px-1">✕</button>
+      <button id="rankCloseBtn" aria-label="Đóng bảng xếp hạng"
+              class="text-gray-600 hover:text-gray-900 text-xl leading-none px-1">✕</button>
     </div>
     <div class="px-4 pt-3 flex gap-2 shrink-0">
-      <button id="rankWeek" class="rank-tab" onclick="setRankPeriod('week')">Tuần này</button>
-      <button id="rankMonth" class="rank-tab active" onclick="setRankPeriod('month')">Tháng này</button>
+      <button id="rankWeek" class="rank-tab" aria-label="Xem xếp hạng tuần này">Tuần này</button>
+      <button id="rankMonth" class="rank-tab active" aria-label="Xem xếp hạng tháng này">Tháng này</button>
     </div>
-    <p id="rankNote" class="px-4 pt-2 pb-1 text-xs text-gray-400 shrink-0 text-center">Hết tháng tự reset.</p>
+    <p id="rankNote" class="px-4 pt-2 pb-1 text-xs text-gray-600 shrink-0 text-center">Xếp theo số dòng đã nhập. Hết tháng tự reset.</p>
     <div id="rankList" class="overflow-y-auto p-4 space-y-2"></div>
   </div>
 </div>
 
-<script type="module">
-import { db } from "./firebase.js";
-import { collection, getDocs } from "https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore.js";
 
-let rankPeriod = "month"; // "week" | "month"
-let rankCache = null;
-let rankCacheAt = 0;
-let rankLoading = false;
-
-// Gộp tên không phân biệt HOA/thường, bỏ khoảng trắng thừa
-function normName(s) {
-  return String(s || "").trim().replace(/\s+/g, " ").toLowerCase();
-}
-// Tách "Đi trễ, Hút thuốc, Mang dép" → ["Đi trễ", "Hút thuốc", "Mang dép"]
-function splitLoi(vipham) {
-  return String(vipham || "").split(",").map(s => s.trim()).filter(Boolean);
-}
-function fmtDate(d) {
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return d.getFullYear() + "-" + m + "-" + day;
-}
-// Tuần tính từ thứ Hai → Chủ nhật
-function currentWeekRange() {
-  const now = new Date();
-  const diffToMonday = (now.getDay() + 6) % 7;
-  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - diffToMonday);
-  const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6);
-  return { start: fmtDate(start), end: fmtDate(end) };
-}
-
-async function loadRanking(force) {
-  const listEl = document.getElementById("rankList");
-  if (rankLoading) return;
-  if (!force && rankCache && Date.now() - rankCacheAt < 30000) {
-    renderRanking(rankCache);
-    return;
-  }
-  rankLoading = true;
-  listEl.innerHTML = '<div class="text-center text-gray-400 py-6">Đang tải...</div>';
-  try {
-    const snap = await getDocs(collection(db, "violations"));
-    const nowD = new Date();
-    const monthKey = nowD.getFullYear() + "-" + String(nowD.getMonth() + 1).padStart(2, "0");
-    const week = currentWeekRange();
-
-    const map = new Map();
-    snap.forEach(doc => {
-      const v = doc.data();
-      const ngay = String(v.ngay || "");
-      const inMonth = ngay.startsWith(monthKey);
-      const inWeek = ngay >= week.start && ngay <= week.end;
-      if (!inMonth && !inWeek) return;
-
-      const raw = String(v.nguoiNhap || "").trim();
-      if (!raw) return;
-
-      const key = normName(raw);
-      if (!map.has(key)) {
-        map.set(key, {
-          name: raw.replace(/\s+/g, " "),
-          countMonth: 0, countWeek: 0,   // số DÒNG đã nhập
-          loiMonth: 0, loiWeek: 0        // số LỖI bắt được
-        });
-      }
-      const item = map.get(key);
-      const lois = splitLoi(v.vipham);
-      if (inMonth) {
-        item.countMonth++;              // 1 bản ghi = 1 dòng
-        item.loiMonth += lois.length;   // "Đi trễ, Hút thuốc, Mang dép" = 3 lỗi
-      }
-      if (inWeek) {
-        item.countWeek++;
-        item.loiWeek += lois.length;
-      }
-    });
-
-    rankCache = [...map.values()];
-    rankCacheAt = Date.now();
-    renderRanking(rankCache);
-  } catch (e) {
-    console.error(e);
-    listEl.innerHTML = '<div class="text-center text-red-500 py-6">Không tải được dữ liệu. Kiểm tra mạng rồi thử lại.</div>';
-  } finally {
-    rankLoading = false;
-  }
-}
-
-function renderRanking(list) {
-  const el = document.getElementById("rankList");
-  const isMonth = rankPeriod === "month";
-  const countKey = isMonth ? "countMonth" : "countWeek";
-  const loiKey = isMonth ? "loiMonth" : "loiWeek";
-  document.getElementById("rankNote").textContent = isMonth
-    ? "Hết tháng tự reset."
-    : "Hết tuần tự reset.";
-
-  const sorted = list
-    .map(x => ({
-      name: x.name,
-      rows: x[countKey] || 0,   // số dòng nhập
-      loi: x[loiKey] || 0       // số lỗi bắt được
-    }))
-    .filter(x => x.rows > 0 || x.loi > 0)
-    .sort((a, b) => b.loi - a.loi || b.rows - a.rows);
-
-  el.innerHTML = "";
-  if (sorted.length === 0) {
-    el.innerHTML = '<div class="text-center text-gray-400 py-6">Chưa có dữ liệu trong kỳ này.</div>';
-    return;
-  }
-
-  const medals = ["🥇", "🥈", "🥉"];
-  sorted.forEach((item, i) => {
-    const row = document.createElement("div");
-    row.className = "flex items-center gap-3 p-2 rounded-lg bg-gray-50 border border-gray-100";
-
-    const badge = document.createElement("div");
-    badge.className =
-      "w-9 h-9 flex items-center justify-center rounded-full text-lg shrink-0 " +
-      (i === 0 ? "bg-amber-100" : i === 1 ? "bg-slate-200" : i === 2 ? "bg-orange-100" : "bg-gray-100 text-gray-400");
-    badge.textContent = medals[i] || String(i + 1);
-
-    const wrap = document.createElement("div");
-    wrap.className = "flex-1 min-w-0";
-    const name = document.createElement("div");
-    name.className = "font-semibold text-gray-800 truncate";
-    name.textContent = item.name;
-
-    // Số lỗi bắt được — nhỏ, màu xám nhạt (không ghi ra từng loại)
-    const sub = document.createElement("div");
-    sub.className = "text-xs text-gray-400";
-    sub.textContent = item.loi + " lỗi";
-    wrap.appendChild(name);
-    wrap.appendChild(sub);
-
-    // Số DÒNG đã nhập — lớn, đậm
-    const num = document.createElement("div");
-    num.className = "text-xl font-bold " + (i === 0 ? "text-amber-500" : "text-gray-600");
-    num.textContent = item.rows;
-
-    row.append(badge, wrap, num);
-    el.appendChild(row);
-  });
-}
-
-function setRankPeriod(p) {
-  rankPeriod = p;
-  document.getElementById("rankWeek").classList.toggle("active", p === "week");
-  document.getElementById("rankMonth").classList.toggle("active", p === "month");
-  loadRanking(false);
-}
-window.setRankPeriod = setRankPeriod;
-
-window.openRanking = () => {
-  document.getElementById("rankingModal").classList.remove("hidden");
-  loadRanking(false);
-};
-window.closeRanking = () => {
-  document.getElementById("rankingModal").classList.add("hidden");
-};
-</script>
 <!-- PWA: đăng ký service worker (cài app / mở nhanh) -->
-<script>
-if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('service-worker.js').catch(function () {});
-}
-</script>
+
+  <script type="module" src="index-auth.js"></script>
+  <script src="sw-register.js" defer></script>
 </body>
 </html>

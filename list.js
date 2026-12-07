@@ -1,22 +1,52 @@
-import { db } from "./firebase.js";
+import { db, auth } from "./firebase.js";
+import {
+  requireApproved,
+  canManage,
+  isAdmin,
+  applyProfileUI
+} from "./app-auth.js";
+import { loadXlsx } from "./excel.js";
 import {
   collection,
   onSnapshot,
-  deleteDoc,
   doc,
+  getDoc,
   query,
   orderBy,
   limit,
   where,
   getDocs,
-  writeBatch
+  writeBatch,
+  serverTimestamp
 } from "https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore.js";
 
+/* ===== XÁC THỰC & QUYỀN ===== */
+const profile = await requireApproved();
+if (!profile) {
+  // requireApproved đã chuyển trang hoặc hiện thông báo — dừng module tại đây
+  await new Promise(() => {});
+}
+
 /* ===== CƠ SỞ (Chu Văn An / Mạc Cửu) — mọi truy vấn đều lọc theo cơ sở ===== */
-const COSO_CVA = "Chu Văn An";
-const COSO_MC = "Mạc Cửu";
-const COSO = localStorage.getItem("coso") || "";
-if (!COSO) window.location.href = "login.html";
+const CFG = window.APP_CONFIG || {};
+const COSO_CVA = CFG.COSO_CVA || "Chu Văn An";
+const COSO_MC = CFG.COSO_MC || "Mạc Cửu";
+const COSO = profile.coso || localStorage.getItem("coso") || "";
+const canDelete = canManage(profile);
+
+applyProfileUI(profile);
+
+function notify(message, type) {
+  if (typeof window.uiToast === "function") window.uiToast(message, type);
+  else console.log("[thông báo]", message);
+}
+async function ask(message, options) {
+  if (typeof window.uiConfirm === "function") return window.uiConfirm(message, options);
+  return Promise.resolve(window.confirm(message));
+}
+
+const cosoTitle = document.getElementById("cosoTitle");
+if (cosoTitle) cosoTitle.textContent = "Cơ sở " + COSO;
 
 function getCosoLabel() {
   return COSO ? "Cơ sở " + COSO : "";
@@ -33,33 +63,55 @@ const tbody = document.getElementById("list");
 let isSelectMode = false;
 let selectedIds = new Set();
 let filteredCache = null; // dữ liệu đúng 1 ngày đã lọc (từ Firebase)
-/* ===== ADMIN (xóa vi phạm) ===== */
-const ADMIN_PASSWORD = "kgc2026"; // đổi mật khẩu tại đây
-let isAdmin = sessionStorage.getItem("vp_admin") === "1";
 
-function applyAdminUI() {
-  const btnTrash = document.getElementById("btnTrash");
-  const btnAdmin = document.getElementById("btnAdmin");
-  const btnOut = document.getElementById("btnAdminOut");
-  const loginBox = document.getElementById("adminLoginBox");
-  const monthDeleteWrap = document.getElementById("monthDeleteWrap");
-
-  if (isAdmin) {
-    if (btnTrash) btnTrash.style.display = "inline-flex";
-    if (btnAdmin) btnAdmin.style.display = "none";
-    if (btnOut) btnOut.style.display = "inline-flex";
-    if (loginBox) loginBox.style.display = "none";
-    if (monthDeleteWrap) monthDeleteWrap.style.display = "inline-flex";
-  } else {
-    if (btnTrash) btnTrash.style.display = "none";
-    if (btnAdmin) btnAdmin.style.display = "inline-flex";
-    if (btnOut) btnOut.style.display = "none";
-    if (loginBox) loginBox.style.display = "none";
-    if (monthDeleteWrap) monthDeleteWrap.style.display = "none";
-    if (typeof isSelectMode !== "undefined" && isSelectMode) exitSelectMode();
-  }
-  renderTable(getCurrentDisplayData());
+/* Ẩn nút Thao tác khi không có thao tác nào khả dụng. */
+function updateActionMenu() {
+  const menu = document.getElementById("actionMenu");
+  if (!menu) return;
+  const list = menu.querySelector(".u-menu-list");
+  if (!list) return;
+  const anyVisible = Array.from(list.children).some(el =>
+    el.hidden !== true && window.getComputedStyle(el).display !== "none"
+  );
+  menu.style.display = anyVisible ? "" : "none";
 }
+
+/* ===== CHỈ ADMIN / QUẢN LÍ MỚI ĐƯỢC XÓA ===== */
+const btnTrash = document.getElementById("btnTrash");
+if (btnTrash) btnTrash.style.display = canDelete ? "inline-flex" : "none";
+
+const canDeleteMonth = isAdmin(profile);
+
+// Sao lưu bản ghi sang violationsTrash trước khi xóa bản gốc.
+function trashPayload(item, scope) {
+  const data = { ...item };
+  delete data.id;
+  return {
+    ...data,
+    originalId: item.id,
+    deletedAt: serverTimestamp(),
+    deletedBy: (auth.currentUser && auth.currentUser.uid) || profile.id || "",
+    deletedByEmail: (auth.currentUser && auth.currentUser.email) || profile.email || "",
+    deleteScope: scope
+  };
+}
+
+const monthDeleteWrap = document.getElementById("monthDeleteWrap");
+if (monthDeleteWrap) {
+  monthDeleteWrap.style.display = canDeleteMonth ? "inline-flex" : "none";
+}
+
+// Người dùng thường: bỏ hẳn cột Xóa và mọi điều khiển chọn/xóa.
+if (!canDelete) {
+  const thDelete = document.getElementById("thDelete");
+  if (thDelete) thDelete.remove();
+  ["selectAllWrap", "btnConfirmDelete", "btnCancelSelect", "btnTrash"].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.style.display = "none";
+  });
+}
+updateActionMenu();
+
 const q = query(
   collection(db, "violations"),
   where("coso", "==", COSO),
@@ -105,7 +157,7 @@ onSnapshot(q, (snapshot) => {
   renderTable(getCurrentDisplayData());
 }, (err) => {
   console.error("Lỗi tải danh sách:", err);
-  alert(
+  notify(
     "Lỗi tải danh sách.\nNếu Firebase yêu cầu tạo index, mở link trong Console (F12) và chạy lại.\n" +
     (err.message || err)
   );
@@ -114,15 +166,22 @@ onSnapshot(q, (snapshot) => {
 /* ===== SINGLE DELETE (giữ nguyên) ===== */
 function attachDeleteEvents() {
   document.querySelectorAll(".btn-delete").forEach(btn => {
-    btn.onclick = () => {
+    btn.onclick = async () => {
+      if (!canDelete) return;
       const id = btn.dataset.id;
 
-      if (!confirm("Bạn có chắc muốn xóa vi phạm này?")) return;
+      if (!(await ask("Bạn có chắc muốn xóa vi phạm này?", {
+        title: "Xóa vi phạm", okText: "Xóa", danger: true
+      }))) return;
 
       // Tìm item trong allData HOẶC filteredCache (khi đang lọc)
       let item = allData.find(v => v.id === id);
       if (!item && filteredCache) {
         item = filteredCache.find(v => v.id === id);
+      }
+      if (!item) {
+        notify("Không tìm thấy bản ghi để xóa. Vui lòng tải lại trang.");
+        return;
       }
       lastDeleted = item;
 
@@ -144,7 +203,17 @@ function attachDeleteEvents() {
 
       deleteTimeout = setTimeout(async () => {
         try {
-          await deleteDoc(doc(db, "violations", id));
+          if (!item) throw new Error("Không tìm thấy bản ghi để sao lưu.");
+          const batch = writeBatch(db);
+          batch.set(
+            doc(db, "violationsTrash", id),
+            trashPayload(item, "single")
+          );
+          batch.delete(doc(db, "violations", id));
+          await batch.commit();
+        } catch (e) {
+          console.error("Lỗi xóa vi phạm:", e);
+          notify("Xóa thất bại: " + (e.message || e), "error");
         } finally {
           pendingDeletedIds.delete(id);
           if (lastDeleted && lastDeleted.id === id) lastDeleted = null;
@@ -198,12 +267,102 @@ function getCurrentDisplayData() {
   return allData;
 }
 
+/* ===== LỌC NHANH: khoảng ngày / lớp / loại vi phạm ===== */
+let activeRange = null;   // 'today' | 'week' | 'month' | null
+let extraLop = "";
+let extraType = "";
+
+function dateStr(d) {
+  return d.getFullYear() + "-" +
+    String(d.getMonth() + 1).padStart(2, "0") + "-" +
+    String(d.getDate()).padStart(2, "0");
+}
+
+function applyExtraFilters(list) {
+  const now = new Date();
+  const today = dateStr(now);
+  const weekStart = new Date(now);
+  weekStart.setDate(now.getDate() - ((now.getDay() + 6) % 7));
+  const week = dateStr(weekStart);
+  const month = today.slice(0, 7);
+
+  return (list || []).filter(v => {
+    const ngay = String(v.ngay || "");
+    if (activeRange === "today" && ngay !== today) return false;
+    if (activeRange === "week" && (ngay < week || ngay > today)) return false;
+    if (activeRange === "month" && ngay.slice(0, 7) !== month) return false;
+    if (extraLop && String(v.lop || "") !== extraLop) return false;
+    if (extraType && !String(v.vipham || "").includes(extraType)) return false;
+    return true;
+  });
+}
+
+function refreshFilterHandlers() {
+  document.querySelectorAll("[data-range]").forEach(btn => {
+    btn.classList.toggle("active", btn.dataset.range === activeRange);
+  });
+}
+
+function populateLopOptions(list) {
+  const select = document.getElementById("filterLop");
+  if (!select) return;
+  const current = select.value;
+  const lops = [...new Set((list || []).map(v => String(v.lop || "")).filter(Boolean))]
+    .sort((a, b) => a.localeCompare(b, "vi"));
+  select.textContent = "";
+  const all = document.createElement("option");
+  all.value = "";
+  all.textContent = "Tất cả lớp";
+  select.appendChild(all);
+  lops.forEach(l => {
+    const opt = document.createElement("option");
+    opt.value = l;
+    opt.textContent = l;
+    select.appendChild(opt);
+  });
+  if (lops.includes(current)) select.value = current;
+  else {
+    select.value = "";
+    extraLop = "";
+  }
+}
+
+document.querySelectorAll("[data-range]").forEach(btn => {
+  btn.addEventListener("click", () => {
+    activeRange = activeRange === btn.dataset.range ? null : btn.dataset.range;
+    refreshFilterHandlers();
+    currentPage = 1;
+    renderTable(getCurrentDisplayData());
+  });
+});
+
+const filterLopEl = document.getElementById("filterLop");
+if (filterLopEl) {
+  filterLopEl.addEventListener("change", () => {
+    extraLop = filterLopEl.value;
+    currentPage = 1;
+    renderTable(getCurrentDisplayData());
+  });
+}
+
+const filterTypeEl = document.getElementById("filterType");
+if (filterTypeEl) {
+  filterTypeEl.addEventListener("change", () => {
+    extraType = filterTypeEl.value;
+    currentPage = 1;
+    renderTable(getCurrentDisplayData());
+  });
+}
+
 function renderTable(data) {
   tbody.innerHTML = "";
+  populateLopOptions(data);
+  refreshFilterHandlers();
 
-  const colCount = 12; // bảng luôn có 12 cột (cột checkbox vẫn giữ chỗ dù ẩn)
+  const filteredData = applyExtraFilters(data);
+  const colCount = canDelete ? 12 : 11; // người dùng thường không có cột Xóa
 
-  if (data.length === 0) {
+  if (filteredData.length === 0) {
     tbody.innerHTML = `
       <tr>
         <td colspan="${colCount}" class="empty">
@@ -211,16 +370,17 @@ function renderTable(data) {
         </td>
       </tr>
     `;
+    updatePageInfo("Tổng 0 bản ghi");
     return;
   }
 
-  let displayData = data;
+  let displayData = filteredData;
 
   // Chỉ phân trang khi "Tất cả"
   if (!isFiltering) {
     const start = (currentPage - 1) * perPage;
     const end = start + perPage;
-    displayData = data.slice(start, end);
+    displayData = filteredData.slice(start, end);
   }
 
   displayData.forEach(v => {
@@ -230,37 +390,64 @@ function renderTable(data) {
     }
 
     const isChecked = selectedIds.has(v.id);
-    const selectCell = isSelectMode
-      ? `<td class="col-select show">
-           <input type="checkbox" class="select-checkbox row-checkbox" data-id="${v.id}" ${isChecked ? "checked" : ""}>
-         </td>`
-      : `<td class="col-select"></td>`;
-
     const tr = document.createElement("tr");
     if (isChecked) tr.classList.add("selected-row");
 
-        const deleteCell = isAdmin
-      ? `<td><button class="btn-delete" data-id="${v.id}">X</button></td>`
-      : `<td style="color:#94a3b8;">—</td>`;
+    // Cột checkbox — dùng DOM property, không ghép id vào chuỗi HTML.
+    const selectCell = document.createElement("td");
+    selectCell.className = isSelectMode ? "col-select show" : "col-select";
+    if (isSelectMode) {
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.className = "select-checkbox row-checkbox";
+      cb.dataset.id = v.id;
+      cb.checked = isChecked;
+      selectCell.appendChild(cb);
+    }
+    tr.appendChild(selectCell);
 
-    tr.innerHTML = `
-      ${selectCell}
-      <td>${v.maSV}</td>
-      <td>${v.hoTen}</td>
-      <td>${v.lop}</td>
-      <td>${v.khoaHoc}</td>
-      <td>${v.khoa}</td>
-      <td>${v.ngay}</td>
-      <td>${v.buoi}</td>
-      <td>${v.vipham}</td>
-      <td>${time}</td>
-      <td>${v.nguoiNhap || "—"}</td>
-      ${deleteCell}
-    `;
+    // Mọi giá trị từ Firestore đều đưa qua textContent → chặn stored XSS.
+    // data-label dùng để hiển thị dạng thẻ trên điện thoại.
+    [
+      ["Mã SV", v.maSV],
+      ["Họ tên", v.hoTen],
+      ["Lớp", v.lop],
+      ["Khóa", v.khoaHoc],
+      ["Khoa", v.khoa],
+      ["Ngày", v.ngay],
+      ["Buổi", buoiLabel(v.buoi)],
+      ["Vi phạm", v.vipham],
+      ["Thời gian nhập", time],
+      ["Người nhập", v.nguoiNhap || "—"]
+    ].forEach(([label, value]) => {
+      const td = document.createElement("td");
+      td.dataset.label = label;
+      const text = value == null ? "" : String(value);
+      if (!text) td.classList.add("is-empty");
+      const span = document.createElement("span");
+      span.className = "cell-value";
+      span.textContent = text;
+      td.appendChild(span);
+      tr.appendChild(td);
+    });
+
+    if (canDelete) {
+      const deleteCell = document.createElement("td");
+      deleteCell.dataset.label = "";
+      const btn = document.createElement("button");
+      btn.className = "btn-delete";
+      btn.type = "button";
+      btn.textContent = "X";
+      btn.dataset.id = v.id;
+      btn.setAttribute("aria-label", "Xóa vi phạm của " + (v.hoTen || "sinh viên"));
+      deleteCell.appendChild(btn);
+      tr.appendChild(deleteCell);
+    }
+
     tbody.appendChild(tr);
   });
 
-    if (isAdmin) attachDeleteEvents();
+    if (canDelete) attachDeleteEvents();
   if (isSelectMode) {
     attachSelectEvents();
     syncSelectAllCheckbox();
@@ -268,10 +455,11 @@ function renderTable(data) {
 
   // Chỉ render pagination khi "Tất cả"
   if (!isFiltering) {
-    renderPagination(data.length);
+    renderPagination(filteredData.length);
   } else {
     document.getElementById("pagination").innerHTML = "";
     document.getElementById("paginationTop").innerHTML = "";
+    updatePageInfo("Đang lọc: " + filteredData.length + " bản ghi · tất cả trên 1 trang");
   }
 }
 
@@ -279,7 +467,7 @@ function renderTable(data) {
 document.getElementById("btnFilter").onclick = async () => {
   const date = document.getElementById("filterDate").value;
   if (!date) {
-    alert("Chọn ngày cần lọc!");
+    notify("Chọn ngày cần lọc!");
     return;
   }
 
@@ -312,7 +500,7 @@ document.getElementById("btnFilter").onclick = async () => {
     updateExportButton();
   } catch (e) {
     console.error(e);
-    alert(
+    notify(
       "Lỗi lọc ngày. Nếu Firebase yêu cầu tạo index, mở link trong Console (F12).\n" +
       (e.message || e)
     );
@@ -333,11 +521,17 @@ document.getElementById("btnClear").onclick = () => {
 
 let currentFilterDate = null;
 let currentPage = 1;
-const perPage = 50;
+let perPage = 50;
 let isFiltering = false;
+
+function updatePageInfo(text) {
+  const el = document.getElementById("pageInfo");
+  if (el) el.textContent = text;
+}
 
 function renderPagination(totalItems) {
   const totalPages = Math.ceil(totalItems / perPage);
+  updatePageInfo("Tổng " + totalItems + " bản ghi · Trang " + currentPage + "/" + Math.max(1, totalPages));
 
   const containerBottom = document.getElementById("pagination");
   const containerTop = document.getElementById("paginationTop");
@@ -402,14 +596,25 @@ function renderPagination(totalItems) {
   render(containerBottom);
 }
 
+const perPageSelect = document.getElementById("perPageSelect");
+if (perPageSelect) {
+  perPageSelect.addEventListener("change", () => {
+    const n = Number(perPageSelect.value);
+    perPage = n > 0 ? n : 50;
+    currentPage = 1;
+    renderTable(getCurrentDisplayData());
+  });
+}
+
 /* ===== UNDO (giữ nguyên single delete) ===== */
 function showUndoToast() {
+  if (!canDelete) return; // người dùng thường không có nút xóa / hủy
   const toast = document.getElementById("undoToast");
   toast.style.display = "block";
 
   setTimeout(() => {
     toast.style.display = "none";
-  }, 5000);
+  }, 8000);
 }
 
 window.undoDelete = function () {
@@ -430,8 +635,12 @@ window.undoDelete = function () {
   document.getElementById("undoToast").style.display = "none";
 };
 
+const undoDeleteBtn = document.getElementById("undoDeleteBtn");
+if (undoDeleteBtn) undoDeleteBtn.addEventListener("click", window.undoDelete);
+
 /* ===== MULTI DELETE UI ===== */
 function enterSelectMode() {
+  if (!canDelete) return;
   isSelectMode = true;
   selectedIds.clear();
   updateSelectedCount();
@@ -507,16 +716,35 @@ document.getElementById("selectAll").onchange = (e) => {
 
 /* Xóa nhiều đã chọn */
 document.getElementById("btnConfirmDelete").onclick = async () => {
+  if (!canDelete) return;
   if (selectedIds.size === 0) {
-    alert("Chưa chọn vi phạm nào!");
+    notify("Chưa chọn vi phạm nào!");
     return;
   }
 
   const count = selectedIds.size;
-  if (!confirm(`Bạn có chắc muốn xóa ${count} vi phạm đã chọn?`)) return;
+  if (!(await ask(`Bạn có chắc muốn xóa ${count} vi phạm đã chọn?`, {
+    title: "Xóa nhiều", okText: "Xóa", danger: true
+  }))) return;
 
   const idsToDelete = [...selectedIds];
   const delSet = new Set(idsToDelete);
+
+  // Lấy dữ liệu gốc để sao lưu sang violationsTrash.
+  const itemsToDelete = [];
+  for (const id of idsToDelete) {
+    let item = allData.find(v => v.id === id);
+    if (!item && filteredCache) item = filteredCache.find(v => v.id === id);
+    if (!item) {
+      try {
+        const snap = await getDoc(doc(db, "violations", id));
+        if (snap.exists()) item = { id: snap.id, ...snap.data() };
+      } catch (e) {
+        console.warn("Không đọc được bản ghi trước khi xóa:", id, e);
+      }
+    }
+    if (item) itemsToDelete.push(item);
+  }
 
   // Xóa tạm trên UI
   allData = allData.filter(v => !delSet.has(v.id));
@@ -530,14 +758,24 @@ document.getElementById("btnConfirmDelete").onclick = async () => {
   updateSelectedCount();
   renderTable(getCurrentDisplayData());
 
-  // Xóa thật trên Firebase
+  // Xóa thật trên Firebase: sao lưu + xóa trong cùng batch (200 bản ghi/lô).
   try {
-    await Promise.all(
-      idsToDelete.map(id => deleteDoc(doc(db, "violations", id)))
-    );
+    const BATCH = 200;
+    for (let i = 0; i < itemsToDelete.length; i += BATCH) {
+      const chunk = itemsToDelete.slice(i, i + BATCH);
+      const batch = writeBatch(db);
+      chunk.forEach(item => {
+        batch.set(
+          doc(db, "violationsTrash", item.id),
+          trashPayload(item, "selected")
+        );
+        batch.delete(doc(db, "violations", item.id));
+      });
+      await batch.commit();
+    }
   } catch (err) {
     console.error("Lỗi xóa nhiều:", err);
-    alert("Có lỗi khi xóa một số bản ghi. Vui lòng tải lại trang.");
+    notify("Có lỗi khi xóa một số bản ghi. Vui lòng tải lại trang.");
   } finally {
     // Bản ghi xóa lỗi (nếu có) sẽ tự hiện lại ở lần cập nhật snapshot kế tiếp
     idsToDelete.forEach(id => pendingDeletedIds.delete(id));
@@ -547,9 +785,13 @@ document.getElementById("btnConfirmDelete").onclick = async () => {
 };
 /* ===== XÓA TOÀN BỘ 1 THÁNG (chỉ Admin) ===== */
 document.getElementById("btnDeleteMonth").onclick = async () => {
+  if (!canDeleteMonth) {
+    notify("Chỉ admin được xóa toàn bộ dữ liệu một tháng.");
+    return;
+  }
   const m = document.getElementById("filterMonth").value;
   if (!m) {
-    alert("Chọn tháng cần xóa (ô bên cạnh), VD 2026-10!");
+    notify("Chọn tháng cần xóa (ô bên cạnh), VD 2026-10!");
     return;
   }
 
@@ -568,30 +810,50 @@ document.getElementById("btnDeleteMonth").onclick = async () => {
       where("ngay", "<=", end)
     );
     const snap = await getDocs(qCount);
-    const ids = snap.docs.map(d => d.id);
+    const items = snap.docs.map(d => ({ id: d.id, ...d.data() }));
 
-    if (ids.length === 0) {
-      alert("Tháng " + m + " chưa có vi phạm nào để xóa.");
+    if (items.length === 0) {
+      notify("Tháng " + m + " chưa có vi phạm nào để xóa.");
       return;
     }
 
-    if (!confirm(
-      "Xóa TOÀN BỘ " + ids.length + " vi phạm tháng " + m + "?\n\nKhông hoàn tác được!"
-    )) return;
+    if (!(await ask(
+      "Xóa TOÀN BỘ " + items.length + " vi phạm tháng " + m + "?\n\n" +
+      "Dữ liệu sẽ được sao lưu vào violationsTrash và ghi auditLogs.",
+      { title: "Xóa cả tháng", okText: "Xóa tất cả", danger: true }
+    ))) return;
 
     const btn = document.getElementById("btnDeleteMonth");
     btn.disabled = true;
     try {
-      const BATCH = 400;
+      // Mỗi bản ghi = 2 thao tác (trash + xóa) + 1 audit/lô.
+      const BATCH = 150;
       let done = 0;
-      for (let i = 0; i < ids.length; i += BATCH) {
-        const chunk = ids.slice(i, i + BATCH);
+      for (let i = 0; i < items.length; i += BATCH) {
+        const chunk = items.slice(i, i + BATCH);
         const batch = writeBatch(db);
-        chunk.forEach(id => batch.delete(doc(db, "violations", id)));
+        chunk.forEach(item => {
+          batch.set(
+            doc(db, "violationsTrash", item.id),
+            trashPayload(item, "month")
+          );
+          batch.delete(doc(db, "violations", item.id));
+        });
+        batch.set(doc(collection(db, "auditLogs")), {
+          action: "deleteMonthViolations",
+          actorUid: (auth.currentUser && auth.currentUser.uid) || profile.id || "",
+          actorEmail: (auth.currentUser && auth.currentUser.email) || profile.email || "",
+          coso: COSO,
+          month: m,
+          count: chunk.length,
+          total: items.length,
+          batch: Math.floor(i / BATCH) + 1,
+          at: serverTimestamp()
+        });
         await batch.commit();
         done += chunk.length;
       }
-      alert("Đã xóa " + done + " vi phạm tháng " + m + ".");
+      notify("Đã xóa " + done + " vi phạm tháng " + m + " (đã sao lưu).");
       document.getElementById("filterMonth").value = "";
 
       // Làm mới lại phần đang hiển thị
@@ -607,51 +869,15 @@ document.getElementById("btnDeleteMonth").onclick = async () => {
     }
   } catch (e) {
     console.error(e);
-    alert(
+    notify(
       "Lỗi xóa tháng.\nNếu Firebase yêu cầu tạo index, mở link trong Console (F12).\n" +
       (e.message || e)
     );
   }
 };
 
-/* ===== ADMIN LOGIN ===== */
-document.getElementById("btnAdmin").onclick = () => {
-  const box = document.getElementById("adminLoginBox");
-  const show = box.style.display === "none" || box.style.display === "";
-  box.style.display = show ? "block" : "none";
-  document.getElementById("adminMsg").textContent = "";
-  document.getElementById("adminPassword").value = "";
-  if (show) document.getElementById("adminPassword").focus();
-};
+/* ===== XUẤT EXCEL — nút hiện khi đang lọc 1 ngày ===== */
 
-document.getElementById("btnAdminCancel").onclick = () => {
-  document.getElementById("adminLoginBox").style.display = "none";
-  document.getElementById("adminMsg").textContent = "";
-};
-
-document.getElementById("btnAdminLogin").onclick = () => {
-  const pw = document.getElementById("adminPassword").value;
-  if (pw === ADMIN_PASSWORD) {
-    isAdmin = true;
-    sessionStorage.setItem("vp_admin", "1");
-    applyAdminUI();
-  } else {
-    document.getElementById("adminMsg").textContent = "Sai mật khẩu!";
-  }
-};
-
-document.getElementById("adminPassword").addEventListener("keydown", (e) => {
-  if (e.key === "Enter") document.getElementById("btnAdminLogin").click();
-});
-
-document.getElementById("btnAdminOut").onclick = () => {
-  isAdmin = false;
-  sessionStorage.removeItem("vp_admin");
-  applyAdminUI();
-};
-
-applyAdminUI();
-updateExportButton();
 function updateExportButton() {
   const btn = document.getElementById("btnExport");
   const btnSang = document.getElementById("btnExportSang");
@@ -661,6 +887,7 @@ function updateExportButton() {
   if (btn) btn.style.display = shown ? "inline-flex" : "none";
   if (btnSang) btnSang.style.display = shown ? "inline-flex" : "none";
   if (btnChieu) btnChieu.style.display = shown ? "inline-flex" : "none";
+  updateActionMenu();
 }
 
 /* ===== XUẤT EXCEL (chỉ ngày đã lọc, không cần Admin) ===== */
@@ -673,6 +900,9 @@ function normBuoi(b) {
     .replace(/[ỀẾỂỄỆ]/g, "E")
     .trim();
 }
+function buoiLabel(b) {
+  return normBuoi(b) === "CHIEU" ? "Chiều" : "Sáng";
+}
 
 // Đóng gói 1 danh sách bản ghi thành các dòng Excel (cùng cột như bảng)
 function makeExcelRows(list) {
@@ -684,7 +914,7 @@ function makeExcelRows(list) {
     "Khóa": v.khoaHoc || "",
     "Khoa": v.khoa || "",
     "Ngày": v.ngay || "",
-    "Buổi": v.buoi || "",
+    "Buổi": buoiLabel(v.buoi),
     "Vi phạm": v.vipham || "",
     "Thời gian nhập": (v.createdAt && v.createdAt.toDate
       ? v.createdAt.toDate().toLocaleString("vi-VN")
@@ -709,29 +939,37 @@ function coerceNumericCells(ws) {
   return ws;
 }
 
-function exportExcel(list, emptyMsg, fileNameSuffix) {
+async function exportExcel(list, emptyMsg, fileNameSuffix) {
   if (!list.length) {
-    alert(emptyMsg || "Không có dữ liệu để xuất!");
+    notify(emptyMsg || "Không có dữ liệu để xuất!", "warn");
     return;
   }
 
-  const rows = makeExcelRows(list);
-  const columns = Object.keys(rows[0]);
-  const aoa = [[ "Cơ sở: " + COSO ], []];
-  aoa.push(columns);
-  rows.forEach(r => aoa.push(columns.map(c => r[c])));
+  try {
+    notify("Đang chuẩn bị file Excel…", "info");
+    const XLSX = await loadXlsx();
 
-  const ws = coerceNumericCells(XLSX.utils.aoa_to_sheet(aoa));
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, "Vi phạm");
-  const fileName = "vi_pham_" + COSO.replace(" ", "_") + "_" + currentFilterDate + (fileNameSuffix || "") + ".xlsx";
-  XLSX.writeFile(wb, fileName);
+    const rows = makeExcelRows(list);
+    const columns = Object.keys(rows[0]);
+    const aoa = [[ "Cơ sở: " + COSO ], []];
+    aoa.push(columns);
+    rows.forEach(r => aoa.push(columns.map(c => r[c])));
+
+    const ws = coerceNumericCells(XLSX.utils.aoa_to_sheet(aoa));
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Vi phạm");
+    const fileName = "vi_pham_" + COSO.replace(" ", "_") + "_" + currentFilterDate + (fileNameSuffix || "") + ".xlsx";
+    XLSX.writeFile(wb, fileName);
+    notify("Đã xuất " + list.length + " bản ghi.", "success");
+  } catch (e) {
+    notify("Xuất Excel thất bại: " + (e.message || e), "error");
+  }
 }
 
 /* Xuất tất cả các bản ghi đã lọc */
 document.getElementById("btnExport").onclick = () => {
   if (!isFiltering || !filteredCache) {
-    alert("Hãy lọc theo 1 ngày trước khi xuất Excel!");
+    notify("Hãy lọc theo 1 ngày trước khi xuất Excel!");
     return;
   }
   exportExcel(filteredCache, "Ngày này không có dữ liệu để xuất!", "");
@@ -740,7 +978,7 @@ document.getElementById("btnExport").onclick = () => {
 /* Xuất chỉ các bản ghi BUỔI SÁNG đã lọc */
 document.getElementById("btnExportSang").onclick = () => {
   if (!isFiltering || !filteredCache) {
-    alert("Hãy lọc theo 1 ngày trước khi xuất Excel!");
+    notify("Hãy lọc theo 1 ngày trước khi xuất Excel!");
     return;
   }
   const sangOnly = filteredCache.filter(v => normBuoi(v.buoi) === "SANG");
@@ -750,7 +988,7 @@ document.getElementById("btnExportSang").onclick = () => {
 /* Xuất chỉ các bản ghi BUỔI CHIỀU đã lọc */
 document.getElementById("btnExportChieu").onclick = () => {
   if (!isFiltering || !filteredCache) {
-    alert("Hãy lọc theo 1 ngày trước khi xuất Excel!");
+    notify("Hãy lọc theo 1 ngày trước khi xuất Excel!");
     return;
   }
   const chieuOnly = filteredCache.filter(v => normBuoi(v.buoi) === "CHIEU");
